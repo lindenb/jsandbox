@@ -19,6 +19,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.net.URI;
 import java.net.URL;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -287,11 +288,11 @@ public static OutputStream openPathAsOutputStream(final Path pathOrNull) throws 
 	}
 
 public static Writer openPathAsWriter(final Path pathOrNull) throws IOException {
-	if(pathOrNull==null) return new PrintWriter(System.out);
+	if(pathOrNull==null) return new PrintWriter(System.out,false,Charset.forName("UTF-8"));
 	if(pathOrNull.getFileName().toString().endsWith(".gz")) {
-		 return new PrintWriter(openPathAsOutputStream(pathOrNull));
+		 return new PrintWriter(openPathAsOutputStream(pathOrNull),false,Charset.forName("UTF-8"));
 		}
-	return Files.newBufferedWriter(pathOrNull);
+	return Files.newBufferedWriter(pathOrNull,Charset.forName("UTF-8"));
 	}
 
 public static PrintStream openPathAsPrintStream(final Path pathOrNull) throws IOException {

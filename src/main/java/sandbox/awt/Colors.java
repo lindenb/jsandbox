@@ -208,4 +208,8 @@ public class Colors {
 				map(KV->KV.getKey()).
 				findFirst();
 		}
+	
+	public static String toRGB(Color c) {
+		return "rgb("+c.getRed()+","+c.getGreen()+","+c.getBlue()+")";
+		}
 	}
