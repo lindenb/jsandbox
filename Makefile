@@ -225,7 +225,6 @@ all: 	rss2atom bouletmaton genisansbouillir treemapviewer \
 
 $(eval $(call compile,jfxwatcher,sandbox.JFXWatcher,))
 $(eval $(call compile,json2dom,sandbox.Json2Dom,${google.gson.jars}))
-$(eval $(call compile,timelinemaker,sandbox.TimeLineMaker,${google.gson.jars} ${jcommander.jar}))
 $(eval $(call compile,geneticpainting,sandbox.tools.geneticpaint.GeneticPainting,${jcommander.jar}))
 $(eval $(call compile,flickrrss,sandbox.FlickrRss,${apache.commons.cli} ${slf4j.jars} ${org.scribe.jars}))
 $(eval $(call compile,montagegif,sandbox.tools.montagegif.MontageGif,${jcommander.jar}))

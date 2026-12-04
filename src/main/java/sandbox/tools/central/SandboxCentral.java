@@ -125,6 +125,7 @@ public class SandboxCentral {
 		register(YamlToXml.class);
 		register(NashornServer.class);
 		register(TreeMapMaker.class);
+		register(TimeLineMaker.class);
 		register(XmlPath.class);
 		register(XmlToXsd.class);
 		register(XmlToJNI.class);

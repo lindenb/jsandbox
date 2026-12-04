@@ -1,50 +1,48 @@
 package sandbox.tools.timeline;
 
-import java.awt.Color;
+import java.io.File;
 import java.io.Writer;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.List;
-import java.util.Set;
-import java.util.function.ToIntFunction;
-import java.util.stream.Collectors;
 
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.stream.XMLOutputFactory;
+import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamWriter;
 
-import org.apache.jena.rdf.model.Literal;
-import org.apache.jena.rdf.model.Model;
-import org.apache.jena.rdf.model.ModelFactory;
-import org.apache.jena.rdf.model.Property;
-import org.apache.jena.rdf.model.RDFNode;
-import org.apache.jena.rdf.model.Resource;
-import org.apache.jena.rdf.model.ResourceFactory;
-import org.apache.jena.rdf.model.Statement;
-import org.apache.jena.vocabulary.RDF;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 
 import com.beust.jcommander.Parameter;
 
 import sandbox.Launcher;
 import sandbox.Logger;
-import sandbox.awt.Colors;
 import sandbox.io.IOUtils;
-import sandbox.jena.JenaUtils;
+import sandbox.svg.SVG;
 import sandbox.tools.central.ProgramDescriptor;
-
+import sandbox.xml.XmlUtils;
+/** foreignObject ! */
 public class TimeLineMaker  extends Launcher
 	{
-	private static final String NS="http://xxx./timeline#";
 	//  https://stackoverflow.com/questions/9141871
 	private static final Logger LOG = Logger.builder(TimeLineMaker.class).build();
 	@Parameter(names={"-o","--output"},description=OUTPUT_OR_STANDOUT)
 	private Path output = null;
-	private final Model model = ModelFactory.createDefaultModel();
+	private static final int MARGIN_SIZE=5;
 	
-	private static final Property PROP_START = ResourceFactory.createProperty(NS, "begin");
-	private static final Property PROP_END = ResourceFactory.createProperty(NS, "end");
-	private static final Property PROP_WHEN = ResourceFactory.createProperty(NS, "when");
-	private static final Resource TYPE_EVENT = ResourceFactory.createResource(NS+ "EVENT");
+	private int drawing_width=  1_000;
+	private Timeline main_timeline= null;
+	private double toPixelBegin(final MyDate d) {
+		return ((d.beginPadding().toDays() - main_timeline.getBeginDate().toDays())/(double)(main_timeline.getEndDate().toDays()-this.main_timeline.getBeginDate().toDays()))*this.drawing_width;
+		}
+	
+	private double toPixelEnd(final MyDate d) {
+		return ((d.endPadding().toDays()- main_timeline.getBeginDate().toDays())/(double)(main_timeline.getEndDate().toDays()-this.main_timeline.getBeginDate().toDays()))*this.drawing_width;
+		}
 	
 	private class MyDate implements Comparable<MyDate>{
 		int year;
@@ -81,7 +79,7 @@ public class TimeLineMaker  extends Launcher
 		
 		@Override
 		public MyDate clone(){
-			MyDate cp = new MyDate();
+			final MyDate cp = new MyDate();
 			cp.year = this.year;
 			cp.month = this.month;
 			cp.dayOfMonth = this.dayOfMonth;
@@ -89,7 +87,7 @@ public class TimeLineMaker  extends Launcher
 			}
 		
 		MyDate beginPadding() {
-			MyDate cp =clone();
+			final MyDate cp =clone();
 			if(cp.month==null) {
 				cp.month=1;
 				}
@@ -122,236 +120,326 @@ public class TimeLineMaker  extends Launcher
 					sb.append(dayOfMonth);
 					}
 				}
-			return super.toString();
+			return sb.toString();
 			}
 		}
 	
-	private class NodeWrapper<TYPE extends RDFNode> {
-		private final TYPE subject;
-		NodeWrapper(TYPE  subject) {
-			this.subject=subject;
-		 	}
-		Model getModel() {
-			return 	TimeLineMaker.this.model;
-			}
-		@Override
-		public boolean equals(Object obj) {
-			return NodeWrapper.class.cast(obj).subject.equals(this.subject);
-			}
-		@Override
-		public int hashCode() {
-			return subject.hashCode();
-			}
-		@Override
-		public String toString() {
-			return subject.toString();
-			}
-		TYPE getNode() {
-			return this.subject;
-			}
-		}
 	
-	private class ResourceWrapper extends NodeWrapper<Resource> {
-		ResourceWrapper(Resource  subject) {
-			super(subject);
-		 	}
-		Resource getSubject() {
-			return getNode();
-			}
-		}
-
-	private class Event extends ResourceWrapper implements Comparable<Event> {
-		int row_y = 0;
-		private MyDate beginDate = null;
-		private MyDate endDate = null;
-		Event(final Resource subject) {
-			super(subject);
-		 	}
+	private abstract class TimeItem  implements Comparable<TimeItem>  {
+		Timeline parent=null;
+		double top_y = 0;
 		
-		MyDate getBeginDate() {
-			if(this.beginDate==null)  {
-				final Statement stmt= JenaUtils.stream(getModel().listStatements(getSubject(), null,(RDFNode)null))
-					.filter(STMT->STMT.getObject().isLiteral() && (STMT.getPredicate().equals(PROP_START) ||  STMT.getPredicate().equals(PROP_START)))
-					.findFirst()
-					.orElseThrow(()->new IllegalArgumentException("Cannot find "+PROP_START+" or "+PROP_WHEN+" for "+getSubject()));
-				this.beginDate = parseDate(stmt.getObject().asLiteral());
-				if(this.endDate==null && stmt.getPredicate().equals(PROP_WHEN)) {
-					this.endDate=beginDate;
-					}
-				}
-			return this.beginDate;
+		public abstract MyDate getBeginDate();
+		public abstract MyDate getEndDate() ;
+		public double getX() {
+			return TimeLineMaker.this.toPixelBegin(getBeginDate().beginPadding());
 			}
-		
-		MyDate getEndDate() {
-			if(this.endDate==null)  {
-				final Statement stmt= JenaUtils.stream(getModel().listStatements(getSubject(), null,(RDFNode)null))
-						.filter(STMT->STMT.getObject().isLiteral() && (STMT.getPredicate().equals(PROP_END) ||  STMT.getPredicate().equals(PROP_START)))
-						.findFirst()
-						.orElseThrow(()->new IllegalArgumentException("Cannot find "+PROP_END+" or "+PROP_WHEN+" for "+getSubject()));
-					this.endDate = parseDate(stmt.getObject().asLiteral());
-					if(this.beginDate==null && stmt.getPredicate().equals(PROP_WHEN)) {
-						this.beginDate=this.endDate;
-						}
-				}
-			return this.endDate;
+		public double getWidth() {
+			double x2= TimeLineMaker.this.toPixelEnd(getEndDate().endPadding());
+			return x2-getX();
 			}
-		
-		boolean withinDistance(final Event o,long days) {
-			if(o.getEndDate().endPadding().toDays() + days < this.beginDate.beginPadding().toDays()) return false;
-			if(this.getEndDate().endPadding().toDays() + days < o.beginDate.beginPadding().toDays()) return false;
-			return true;
+		public double getY() {
+			return this.top_y;
 			}
+		public double getMaxX() {
+			return getX()+getWidth();
+			}
+		public double getMaxY() {
+			return getY()+getHeight();
+			}
+		public abstract double getHeight();
 		
 		@Override
-		public int compareTo(Event o) {
+		public int compareTo(TimeItem o) {
 			int i = getBeginDate().compareTo(o.getBeginDate());
 			if(i!=0) return i;
 			return getEndDate().compareTo(o.getEndDate());
 			}
+		
+		abstract void writeSVG(XMLStreamWriter w) throws XMLStreamException;
+		
+		@Override
+		public String toString() {
+			return String.valueOf(getBeginDate())+" -> "+String.valueOf(getEndDate());
+			}
+
+		}
+	
+	private class Event extends TimeItem {
+		protected MyDate beginDate = null;
+		protected MyDate endDate = null;
+		@Override
+		public MyDate getBeginDate() {
+			return this.beginDate;
+			}
+		
+		@Override
+		public MyDate getEndDate() {
+			return this.endDate;
+			}
+		
+		
+		
+		@Override
+		public double getHeight() {
+			return 128;
+			}
+		
+		@Override
+		void writeSVG(XMLStreamWriter w) throws XMLStreamException {
+			w.writeStartElement("g");
+			w.writeStartElement("rect");
+			w.writeAttribute("x", String.valueOf(getX()));
+			w.writeAttribute("y", String.valueOf(getY()));
+			w.writeAttribute("width", String.valueOf(getWidth()));
+			w.writeAttribute("height", String.valueOf(getHeight()));
+			w.writeAttribute("fill", "none");
+			w.writeAttribute("stroke", "red");
+			
+			w.writeEndElement();
+			
+			w.writeStartElement("foreignObject");
+			w.writeAttribute("x", String.valueOf(getX()));
+			w.writeAttribute("y", String.valueOf(getY()));
+			w.writeAttribute("width", String.valueOf(getWidth()));
+			w.writeAttribute("height", String.valueOf(getHeight()));
+
+			w.writeStartElement("div");
+			w.writeDefaultNamespace("http://www.w3.org/1999/xhtml");
+			w.writeCharacters("todo");
+			w.writeEndElement();//div
+			w.writeEndElement();//foreignObject
+			
+			w.writeEndElement();
+			}
 		}
 
+	private class Timeline  extends TimeItem {
+		private List<TimeItem> items = new ArrayList<>();
+		
+		List<TimeItem> getItems() {
+			return items;
+			}
+		// pileup
+		@Override
+		public MyDate getBeginDate() {
+			return getItems().stream()
+				.map(E->E.getBeginDate().beginPadding())
+				.reduce((A, B)->Long.compare(A.toDays(), B.toDays())<0?A:B)
+				.orElseThrow(()->new IllegalArgumentException("cannot find min start date"));
+			}
+		@Override
+		public MyDate getEndDate() {
+			return getItems().stream()
+				.map(E->E.getEndDate().endPadding())
+				.reduce((A, B)->Long.compare(A.toDays(), B.toDays())<0?B:A)
+				.orElseThrow(()->new IllegalArgumentException("cannot find min end date"));
+			}
+		
+		@Override
+		public double getY() {
+			return this.top_y;
+			}
+		
+		@Override
+		public double getX() {
+			return getItems().stream().mapToDouble(T->T.getX()).min().getAsDouble();
+			}
+		@Override
+		public double getWidth() {
+			return super.getWidth();
+			}
+		
+		@Override
+		public double getHeight() {
+			return this.top_y+ getItems().stream().mapToDouble(T->T.getHeight()).max().getAsDouble();
+			}
+		
+		void layout() {
+			for(TimeItem t:this.items) {
+				if(!(t instanceof Timeline)) continue;
+				Timeline.class.cast(t).layout( );
+				}
+			Collections.sort(this.items);
+			for(int i=0;i< this.items.size();++i) {
+				final TimeItem item_i = this.items.get(i);
+				item_i.top_y=MARGIN_SIZE;
+				for(;;) {
+					boolean ok=true;
+					for(int j=0;j<i;++j) {
+						final TimeItem item_j = this.items.get(j);
+						if(item_j.getMaxX()+MARGIN_SIZE < item_i.getX()) continue;
+						if(item_i.getMaxX()+MARGIN_SIZE < item_j.getX()) continue;
+						if(item_j.getMaxY()+MARGIN_SIZE < item_i.top_y) continue;
+						if(item_i.top_y + item_i.getHeight() < item_j.getY()) continue;
+						ok=false;
+						break;
+						}
+					if(ok) break;
+					item_i.top_y++;
+					}
+				}
+			}
+
+		@Override
+		void writeSVG(final XMLStreamWriter w) throws XMLStreamException {
+			w.writeStartElement("g");
+			w.writeAttribute("transform", "translate(0,"+this.top_y+")");
+			w.writeStartElement("rect");
+			w.writeAttribute("x", String.valueOf(getX()));
+			w.writeAttribute("y", String.valueOf(getY()));
+			w.writeAttribute("width", String.valueOf(getWidth()));
+			w.writeAttribute("height", String.valueOf(getHeight()));
+			w.writeAttribute("fill", "green");
+			w.writeAttribute("stroke", "red");
+			w.writeEndElement();//rect
+			for(TimeItem item: this.items) {
+				item.writeSVG(w);
+				}
+			w.writeEndElement();
+			}
+		
+		}
 	
 	
 	
 	
 	
-	private MyDate parseDate(Literal lit) {
-		String s = lit.getLexicalForm();
-		MyDate d = new  MyDate();
-		if(s.matches("[0-9]")) {
-			d.year = Integer.parseInt(s);
+	
+	private MyDate  parseDate(Element root) {
+		if(XmlUtils.stream(root).anyMatch(N->N.getNodeType()==Node.ELEMENT_NODE))
+			{
+			MyDate d = new  MyDate();
+			for(Node c= root.getFirstChild();c!=null;c=c.getNextSibling()) {
+				if(c.getNodeType()!=Node.ELEMENT_NODE) continue;
+				Element e= Element.class.cast(c);
+				if(e.getNodeName().equals("year")) {
+					d.year = Integer.parseInt(e.getTextContent());
+					}
+				else if(e.getNodeName().equals("month")) {
+					d.month = Short.parseShort(e.getTextContent());
+					}
+				else if(e.getNodeName().equals("day")) {
+					d.dayOfMonth = Short.parseShort(e.getTextContent());
+					}
+				}
 			return d.validate();
 			}
-		if(s.matches("[0-9]+[/\\-][0-9]+")) {
-			String[] tokens = s.split("[/\\-]");
-			if(tokens.length!=2) throw new IllegalArgumentException("bad date "+s);
-			d.year = Integer.parseInt(tokens[0]);
-			d.month = Short.parseShort(tokens[1]);
-			return d.validate();
+		else
+			{
+			String s = root.getTextContent().trim();
+			MyDate d = new  MyDate();
+			if(s.matches("[0-9]+")) {
+				d.year = Integer.parseInt(s);
+				return d.validate();
+				}
+			if(s.matches("[0-9]+[/\\-][0-9]+")) {
+				String[] tokens = s.split("[/\\-]");
+				if(tokens.length!=2) throw new IllegalArgumentException("bad date "+s);
+				d.year = Integer.parseInt(tokens[0]);
+				d.month = Short.parseShort(tokens[1]);
+				return d.validate();
+				}
+			if(s.matches("[0-9]+[/\\-][0-9]+[/\\-][0-9]+")) {
+				String[] tokens = s.split("[/\\-]");
+				if(tokens.length!=3) throw new IllegalArgumentException("bad date "+s);
+				d.year = Integer.parseInt(tokens[0]);
+				d.month = Short.parseShort(tokens[1]);
+				d.dayOfMonth = Short.parseShort(tokens[2]);
+				return d.validate();
+				}
 			}
-		if(s.matches("[0-9]+[/\\-][0-9]+[/\\-][0-9]+")) {
-			String[] tokens = s.split("[/\\-]");
-			if(tokens.length!=3) throw new IllegalArgumentException("bad date "+s);
-			d.year = Integer.parseInt(tokens[0]);
-			d.month = Short.parseShort(tokens[1]);
-			d.dayOfMonth = Short.parseShort(tokens[2]);
-			return d.validate();
+		throw new IllegalArgumentException("Cannot parse date "+XmlUtils.getNodePath(root));
+		}
+	
+	private Event  parseEvent(Element root) {
+		Event evt= new Event();
+		for(Node c= root.getFirstChild();c!=null;c=c.getNextSibling()) {
+			if(c.getNodeType()!=Node.ELEMENT_NODE) continue;
+			Element e= Element.class.cast(c);
+			if(e.getNodeName().equals("start")) {
+				evt.beginDate = parseDate(e);
+				}
+			else if(e.getNodeName().equals("end")) {
+				evt.endDate = parseDate(e);
+				}
+			else if(e.getNodeName().equals("when")) {
+				evt.beginDate = parseDate(e);
+				evt.endDate = evt.beginDate;
+				}
 			}
-		throw new IllegalArgumentException("bad date "+s);
+		if(evt.beginDate==null) throw new IllegalArgumentException("No start in  "+XmlUtils.getNodePath(root));
+		if(evt.endDate==null) throw new IllegalArgumentException("No end in  "+XmlUtils.getNodePath(root));
+		System.err.println(evt.beginDate);
+		System.err.println(evt.endDate);
+		return evt;
+		}
+
+	private Timeline  parseTimeline(Element root) {
+		final Timeline timeline = new Timeline();
+		for(Node c= root.getFirstChild();c!=null;c=c.getNextSibling()) {
+			if(c.getNodeType()!=Node.ELEMENT_NODE) continue;
+			Element e= Element.class.cast(c);
+			if(e.getNodeName().equals("timeline")) {
+				final Timeline t2 = parseTimeline(e);
+				t2.parent = timeline;
+				timeline.items.add(t2);
+				}
+			else if(e.getNodeName().equals("event")) {
+				final Event evt =parseEvent(e);
+				evt.parent= timeline;
+				timeline.items.add(evt);
+				}
+			}
+		if(timeline.items.isEmpty()) throw new IllegalArgumentException("No item in  "+XmlUtils.getNodePath(root));
+		System.err.println(timeline.items);
+		return timeline;
 		}
 	
 	@Override
 	public int doWork(final List<String> args) {
 		try {
-			final List<Path> paths = IOUtils.unrollPaths(args);
-			if(paths.isEmpty()) {
-				LOG.error("no input");
+			final String input = oneFileOrNull(args);
+			final DocumentBuilderFactory dbf=DocumentBuilderFactory.newInstance();
+			dbf.setNamespaceAware(true);
+			final DocumentBuilder db = dbf.newDocumentBuilder();
+			final Document document;
+			if(input==null) {
+				document = db.parse(System.in);
+				}
+			else
+				{
+				document = db.parse(new File(input));
+				}
+			final Element e = document.getDocumentElement();
+			if(e==null || !e.getNodeName().equals("timeline")) {
+				LOG.error("root is not timeline");
 				return -1;
 				}
-			for(Path path: paths) {
-				this.model.read(path.toString());
-				}
-			if(this.model.isEmpty()) {
-				LOG.error("no statement");
-				return -1;
-				}
-			//record all subclasses of 'Event' 
-			final Set<Resource> eventTypes = JenaUtils.findAllSubClassesOf(
-					this.model,
-					TYPE_EVENT
-					);
+			this.main_timeline = parseTimeline(e);
+			this.main_timeline.layout();
 			
-			final List<Event> all_events = JenaUtils.stream( this.model.listStatements(null,RDF.type,(RDFNode)null) )
-					.filter(STMT->STMT.getObject().isResource())
-					.filter(STMT->eventTypes.contains(STMT.getObject().asResource()))
-					.map(STMT->STMT.getSubject())
-					.collect(Collectors.toSet())
-					.stream()
-					.map(RSRC->new Event(RSRC))
-					.sorted()
-					.collect(Collectors.toList());
 			
-			final MyDate start = all_events.stream()
-					.map(E->E.getBeginDate().beginPadding())
-					.reduce((A, B)->Long.compare(A.toDays(), B.toDays())<0?A:B)
-					.orElseThrow(()->new IllegalArgumentException("cannot find min start date"));
-
-			final MyDate end = all_events.stream()
-					.map(E->E.getEndDate().endPadding())
-					.reduce((A, B)->Long.compare(A.toDays(), B.toDays())<0?B:A)
-					.orElseThrow(()->new IllegalArgumentException("cannot find min end date"));
-
-			final double width = 1000;
-			ToIntFunction<MyDate> toPixel = DATE->(int)(((DATE.toDays()-start.toDays())/(double)(end.toDays()-start.toDays()))*width);
-			final int row_height= 100;
+		
+		
 			
-			// pileup
-			final List<List<Event>> rows = new ArrayList<>(); 
-			for(Event evt: all_events) {
-				int y=0;
-				while(y< rows.size()) {
-					final List<Event> row= rows.get(y);
-					int x=0;
-					for(x=0;x< row.size();++x) {
-						if(row.get(x).withinDistance(evt, 1L)) {
-							break;
-							}
-						}
-					if(x==row.size()) {
-						row.add(evt);
-						evt.row_y = y;
-						break;
-						}
-					y++;
-					}
-				if(y==rows.size()) {
-					final List<Event> row= new ArrayList<>();
-					rows.add(row);
-					evt.row_y = y;
-					row.add(evt);
-					}
-				}
 			try(Writer w0=IOUtils.openPathAsWriter(output)) {
 				XMLOutputFactory xof = XMLOutputFactory.newFactory();
 				XMLStreamWriter w=xof.createXMLStreamWriter(w0);
 				
-				w.writeDTD("html");
 				w.writeStartElement("html");
 				w.writeStartElement("head");
 				
 				w.writeEndElement();//head
 				w.writeStartElement("body");
-				w.writeStartElement("div");
-				w.writeAttribute("style","position:relative;");
 				
 				w.writeStartElement("svg");
-				w.writeAttribute("width", String.valueOf(width));
-				w.writeAttribute("height", String.valueOf(rows.size()*row_height));
+				w.writeDefaultNamespace(SVG.NS);
+				w.writeAttribute("width", String.valueOf(main_timeline.getWidth()+1));
+				w.writeAttribute("height", String.valueOf(main_timeline.getHeight()+1));
+				main_timeline.writeSVG(w);
+				w.writeEndElement();//svg
 				
-				w.writeEndElement();
-				
-				for(Event evt: all_events) {
-					int x0 = toPixel.applyAsInt(evt.getBeginDate().beginPadding());
-					int x1 = toPixel.applyAsInt(evt.getEndDate().endPadding());
-					w.writeStartElement("div");
-					HashMap<String, String> styleMap = new HashMap<>();
-					styleMap.put("position", "absolute");
-					styleMap.put("top", String.valueOf(row_height*evt.row_y));
-					styleMap.put("left", String.valueOf(x0)+"px");
-					styleMap.put("width",String.valueOf(x1-x0)+"px");
-					styleMap.put("height", String.valueOf(evt.row_y));
-					float f= (float)Math.random();
-					styleMap.put("background-color", Colors.toRGB(new Color(f,f,f)));
-					
-					
-					w.writeAttribute("style",
-							styleMap.entrySet().stream().map(KV->KV.getKey()+":"+KV.getValue()+";").collect(Collectors.joining())
-							);
-					w.writeCharacters(evt.toString());
-					w.writeEndElement();//body
-					}
-				
-				w.writeEndElement();//body
 
 				w.writeEndElement();//body
 
