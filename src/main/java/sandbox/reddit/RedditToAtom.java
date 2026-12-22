@@ -22,10 +22,15 @@ SOFTWARE.
 */
 package sandbox.reddit;
 
+//import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.FileReader;
 import java.io.IOException;
-import java.time.Instant;
-import java.util.Arrays;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.io.StringReader;
+//import java.time.Instant;
+import java.util.Date;
 import java.util.Optional;
 
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -50,9 +55,11 @@ import org.w3c.dom.Node;
 import org.w3c.dom.Text;
 
 import sandbox.Logger;
+import sandbox.date.DateParser;
 import sandbox.feed.Atom;
-import sandbox.html.TidyToDom;
+import sandbox.io.IOUtils;
 import sandbox.lang.StringUtils;
+import sandbox.xml.LenientXmlParser;
 
 
 
@@ -62,15 +69,14 @@ public class RedditToAtom {
 	private Document document = null;
 	private Element atomRoot = null;
 	private Element titleElement=null;
-	private XPath xpath=null;
-	private boolean debug_flag=true;
+	private final XPath xpath=  XPathFactory.newInstance().newXPath();
+	private boolean debug_flag=false;
 	
-	
+
 	private void reset() {
 		this.document=null;
 		this.atomRoot = null;
 		this.titleElement=null;
-		this.xpath=null;
 		}
 	private Element element(final String s) {
 		return this.document.createElementNS(Atom.NS, s);
@@ -88,10 +94,12 @@ public class RedditToAtom {
 		if(!debug_flag) return;
 		try {
 			System.err.println();
+			System.err.println("## MSG");
 			System.err.println(msg);
-			Transformer tr=TransformerFactory.newInstance().newTransformer();
+			final Transformer tr=TransformerFactory.newInstance().newTransformer();
 			tr.setOutputProperty(OutputKeys.INDENT,"yes");
 			tr.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION,"yes");
+			System.err.println("## DOM");
 			tr.transform(new DOMSource(n), new StreamResult(System.err));
 			System.err.println();
 			}
@@ -100,11 +108,12 @@ public class RedditToAtom {
 			}
 		}
 	
-	private boolean isEntry(Element root) {
-		if(!root.getNodeName().equalsIgnoreCase("div")) return false;
-		if(!root.hasAttribute("class")) return false;
-		final String clazz=root.getAttribute("class");
-		if(Arrays.stream(clazz.split("\\s+")).noneMatch(S->S.equals("entry"))) return false;
+	private boolean isEntry(final Element root) {
+		if(!root.getNodeName().equalsIgnoreCase("article")) {
+			return false;
+			}
+		System.err.println("######################################### OK ?"+root);
+		if(!root.hasAttribute("data-post-id")) return false;
 		return true;
 		}
 	
@@ -112,72 +121,79 @@ public class RedditToAtom {
 		this.debug_flag = debug_flag;
 		}
 	
-	private Element toEntry(Element root) throws XPathExpressionException {
+	private Element toEntry(final Element root) throws XPathExpressionException {
 		debugNode("scanning entry",root);
 		
+		final Element shreddit_post =(Element)this.xpath.evaluate( ".//shreddit-post",root,XPathConstants.NODE);
+		if(shreddit_post==null) return null;
 		
-		Element a=(Element)this.xpath.evaluate( ".//p[@class='title']//a",root,XPathConstants.NODE);
-		if(a==null || !a.hasAttribute("href")) return null;
 		
-		debugNode("ok, got anchor",a);
-		
-		Element entry = element("entry");
+		final Element entry = element("entry");
 		
 			{
-		
 			
 			
-			String s = a.getTextContent();
+			
+			String post_title = shreddit_post.getAttribute("post-title");
 			Element title=element("title");
-			title.appendChild(text(s));
+			title.appendChild(text(post_title));
 			entry.appendChild(title);
 			
-			final String href= a.getAttribute("href");
-			if(StringUtils.isBlank(href)) return null;
+			final String permalink= shreddit_post.getAttribute("permalink");
+			if(StringUtils.isBlank(permalink)) return null;
 			
 			Element link=element("link");
-			link.setAttribute("href",href);
+			link.setAttribute("href","https://www.reddit.com"+permalink);
 			entry.appendChild(link);
 			
-			if(href.toLowerCase().matches(".*\\.(jpg|png|jpeg)") ) {
+			String content_href =   shreddit_post.getAttribute("content-href");
+			
+			if(content_href.toLowerCase().matches(".*\\.(jpg|png|jpeg)") ) {
 				Element content = element("content");
 				content.setAttribute("type","html");
 				Element img = this.document.createElement("img");
-				img.setAttribute("src", href);
+				img.setAttribute("src", content_href);
 				content.appendChild(img);
 				entry.appendChild(content);
 				
 				Element thumbnail = element("thumbnail");
-				thumbnail.setAttribute("url", href);
+				thumbnail.setAttribute("url", content_href);
 				entry.appendChild(thumbnail);
 				
 				}
 			}
-		Attr att =root.getAttributeNode("data-timestamp");
+		Attr att =shreddit_post.getAttributeNode("created-timestamp");
 		if(att!=null) {
 			try
 			{
-				Instant t=Instant.ofEpochMilli(Long.parseLong(att.getValue()));
+				final DateParser dateParser=new  DateParser();
 				
-				String s= t.toString();;
-				Element e = element("published");
-				entry.appendChild(e);
-				e.appendChild(text(s));
-				e = element("updated");
-				entry.appendChild(e);
-				e.appendChild(text(s));
+				//Instant t=Instant.ofEpochMilli(Long.parseLong(att.getValue()));
+				final Date date=dateParser.apply(att.getValue()).orElse(null);
+				if(date!=null) {
+					Element e = element("published");
+					entry.appendChild(e);
+					e.appendChild(text(att.getValue()));
+					e = element("updated");
+					entry.appendChild(e);
+					e.appendChild(text(att.getValue()));
+					}
+				else
+					{
+					LOG.error("cannot parse date "+att.getValue()+".");
+					}
 				}
 			catch(Throwable err) {
 				LOG.error(err);
 				}
 			}
-		 att =root.getAttributeNode("id");
+		 att =root.getAttributeNode("data-post-id");
 		if(att!=null) {
 			Element e = element("id");
 			entry.appendChild(e);
 			e.appendChild(text(att.getValue()));
 			}
-		att=root.getAttributeNode("data-author");
+		att=shreddit_post.getAttributeNode("author");
 		if(att!=null) {
 			Element e = element("author");
 			entry.appendChild(e);
@@ -191,7 +207,7 @@ public class RedditToAtom {
 		
 		return entry;
 		}
-	private void scan(final Node root)  throws Exception {
+	private void scan(final Element root)  throws Exception {
 		if(this.titleElement==null) {
 			final Element t=(Element)this.xpath.evaluate(".//head/title", root, XPathConstants.NODE);
 			if(t!=null) {
@@ -202,20 +218,52 @@ public class RedditToAtom {
 			}
 		}
 		
+
 		
 		for(Node n=root.getFirstChild();n!=null;n=n.getNextSibling()) {
 			if(n.getNodeType()!=Node.ELEMENT_NODE) continue;
-			Element e =Element.class.cast(n);
+			final Element e =Element.class.cast(n);
 			if(isEntry(e)) {
-				Element E = toEntry(Element.class.cast(e.getParentNode()));
+				final Element E = toEntry(e);
 				if(E!=null) this.atomRoot.appendChild(E);
-				
 				}
-			else
-				{
-				scan(e);
-				}
+			scan(e);	
 			}
+		}
+	
+	private Optional<Document> parseHtmlString(final String html,final String url1) throws Exception {
+		final DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+		dbf.setNamespaceAware(true);
+		this.document = dbf.newDocumentBuilder().newDocument();
+		this.atomRoot = element("feed");
+		this.document.appendChild(this.atomRoot);
+		Element id= element("id");
+		this.atomRoot.appendChild(id);
+		id.appendChild(text(StringUtils.md5(url1)));
+		
+		final LenientXmlParser xmllenient=new LenientXmlParser();
+		xmllenient.setDebug(this.debug_flag);
+		final DocumentFragment frag = xmllenient.parse(new StringReader(html));
+		
+				
+		for(Node c=frag.getFirstChild();c!=null;c=c.getNextSibling()) {
+			if(c.getNodeType()!=Node.ELEMENT_NODE) continue;
+			scan(Element.class.cast(c));
+			}
+			
+		
+		
+		
+		if(this.titleElement==null) {
+			this.titleElement= element("title");
+			this.atomRoot.appendChild(this.titleElement);
+			this.titleElement.appendChild(text(url1));
+			}
+		
+		debugNode("At the end ",this.document);
+		final Optional<Document> ret  = Optional.of(this.document);
+		reset();
+		return ret;
 		}
 	
 	public Optional<Document> fetch(final CloseableHttpClient client, final String url) throws IOException {
@@ -232,31 +280,14 @@ public class RedditToAtom {
 		try(ByteArrayOutputStream baos =new ByteArrayOutputStream() ) {
 			resp.getEntity().writeTo(baos);
 			html=new String(baos.toByteArray());
-			System.err.println(url1);
-			System.err.println(html);
-			System.err.println();
-			
-			final DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
-			dbf.setNamespaceAware(true);
-			this.xpath = XPathFactory.newInstance().newXPath();
-			this.document = dbf.newDocumentBuilder().newDocument();
-			this.atomRoot = element("feed");
-			this.document.appendChild(this.atomRoot);
-			Element id= element("id");
-			this.atomRoot.appendChild(id);
-			id.appendChild(text(StringUtils.md5(url1)));
-			final TidyToDom htmlTidy = new TidyToDom();
-			final DocumentFragment frag=htmlTidy.importString(html);
-			scan(frag);
-			
-			if(this.titleElement==null) {
-				this.titleElement= element("title");
-				this.atomRoot.appendChild(this.titleElement);
-				this.titleElement.appendChild(text(url1));
+			if(this.debug_flag) {
+				System.err.println(url1);
+				System.err.println(html);
+				System.err.println();
 				}
 			
-			debugNode("At the end ",this.document);
-			final Optional<Document> ret  = Optional.of(this.document);
+			
+			final Optional<Document> ret  = parseHtmlString(html, url1);
 			reset();
 			return ret;
 			}
@@ -273,5 +304,23 @@ public class RedditToAtom {
 	
 public static boolean isRedditURL(final String url) {
 	return url.startsWith("https://www.reddit.com/");
+	}
+public static void main(String[] args) throws Exception {
+	try(Reader r=args.length==0?new InputStreamReader(System.in, "UTF-8"):new FileReader(args[0])) {
+		final String html=IOUtils.slurp(r);
+		final RedditToAtom r2a = new RedditToAtom();
+		r2a.setDebug(true);
+		Optional<Document> dom = r2a.parseHtmlString(html,args.length==0?"stdin":args[0]);
+		if(!dom.isPresent()) {
+			LOG.error("cannot parse input.");
+			}
+		else
+			{
+			final Transformer tr=TransformerFactory.newInstance().newTransformer();
+			tr.setOutputProperty(OutputKeys.INDENT,"yes");
+			tr.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION,"yes");
+			tr.transform(new DOMSource(dom.get()), new StreamResult(System.out));
+			}
+		}
 	}
 }

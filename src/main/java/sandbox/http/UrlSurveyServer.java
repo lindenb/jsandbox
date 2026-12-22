@@ -24,6 +24,7 @@ import org.eclipse.jetty.server.Request;
 import org.eclipse.jetty.server.handler.AbstractHandler;
 
 import com.beust.jcommander.Parameter;
+import com.github.lindenb.jvarkit.html.Favicon;
 
 import sandbox.Logger;
 import sandbox.lang.StringUtils;

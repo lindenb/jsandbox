@@ -4,16 +4,30 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class Lexer implements Closeable {
-	public static final int EOF = 1;
+	public static final int EOF = -1;
 	private final Reader r;
 	private final StringBuilder stack =new StringBuilder();
 	public Lexer(final Reader r) {
 		this.r=r;
 	}
+	
+	public int skip(Predicate<Character> pred) throws IOException {
+		int n=0;
+		while(!eof()) {
+			int c=peek();
+			if(!pred.test((char)c)) {
+				break;
+				}
+			consume(0);
+			n++;
+			}
+		return n;
+		}
 	
 	/** reads the remaining content until it finds a end of line or  EOF
 	 * 
@@ -48,6 +62,18 @@ public class Lexer implements Closeable {
 		return peek(0);
 	}
 	
+	public int read() throws IOException {
+		int c= peek();
+		if(c!=EOF) {
+			consume(1);
+			}
+		return c;
+		}
+	
+	public void unread(int c) {
+		if(c!=EOF) this.stack.insert(0,(char)c);
+	}
+	
 	/** @return byte in stream at position <code>pos</code>. -1 on EOF */
 	public int peek(final int pos) throws IOException
 		{
@@ -73,15 +99,23 @@ public class Lexer implements Closeable {
 			return downstream(0, s);
 		}
 	
+	/** consumme n characters from position 
+	 * 
+	 * @param pos
+	 * @param n
+	 * @return -1 on EOF otherwise return next character at pos
+	 * @throws IOException
+	 */
 	public int consume(int pos,int n) throws IOException {
-		for(int i=0;i< n &&  pos+i < this.stack.length();++i) {
-			this.stack.deleteCharAt(pos+i);
-			n--;
+		int remain=n;
+		for(int i=0;i< n &&  pos < this.stack.length();++i) {
+			this.stack.deleteCharAt(pos);
+			remain--;
 			}
-		while(n>0) {
+		while(remain>0) {
 			int c= this.r.read();
 			if(c==EOF) return EOF;
-			n--;
+			remain--;
 			}
 		return peek(pos);
 		}
@@ -183,6 +217,35 @@ public class Lexer implements Closeable {
         }       
     }
    
+    public String toString(int n) {
+    	final StringBuilder sb=new StringBuilder(n);
+    	try {
+    		while(sb.length()<n) {
+    			int c= this.peek(sb.length());
+    			if(c==EOF) {
+    				sb.append("<<EOF>>");
+    				break;
+    				}
+    			if(c=='\n') {
+    				sb.append("\\n");
+    				}
+    			else
+    				{
+    				sb.append((char)c);
+    				}
+    			}
+    		}
+    	catch(IOException err) {
+    		
+    		}
+    	return sb.toString();
+    	}
+    
+    @Override
+    public String toString() {
+    	return toString(100);
+    	}
+    
   public static void main(String[] args) {
 	try {
 		Lexer in = new Lexer(new StringReader("GATAADYHAY azd azd"));
