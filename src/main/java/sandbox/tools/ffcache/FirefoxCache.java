@@ -27,6 +27,7 @@ import sandbox.io.IOUtils;
 import sandbox.jcommander.DurationConverter;
 import sandbox.jcommander.FileSizeConverter;
 import sandbox.jcommander.NoSplitter;
+import sandbox.tools.central.ProgramDescriptor;
 
 /**
 
@@ -102,6 +103,9 @@ public class FirefoxCache extends Launcher {
 							w.writeEndElement();
 							w.writeCharacters("\n");
 							}
+						catch(final javax.imageio.IIOException err1) {
+							return FileVisitResult.CONTINUE;
+							}
 						catch(final Throwable err) {
 							LOG.error(F.toString());
 							LOG.error(err);
@@ -130,14 +134,16 @@ public class FirefoxCache extends Launcher {
 		final String base = oneAndOnlyOneFile(args);
 		XMLStreamWriter w;
 		try {
-			XMLOutputFactory xof = XMLOutputFactory.newFactory();
+			final XMLOutputFactory xof = XMLOutputFactory.newFactory();
 			w=xof.createXMLStreamWriter(IOUtils.openPathAsWriter(this.output));
 			w.writeStartDocument("UTF-8", "1.0");
 			w.writeStartElement("html");
 			w.writeStartElement("body");
 			recurse(w,Paths.get(base));
 			w.writeEndElement();
-			w.writeEndElement();			
+			w.writeEndElement();		
+			w.writeEndDocument();
+			w.flush();
 			return 0;
 			}
 		catch(final Throwable err) {
@@ -145,6 +151,16 @@ public class FirefoxCache extends Launcher {
 			return -1;
 			}
 		}
+	
+    public static ProgramDescriptor getProgramDescriptor() {
+    	return new ProgramDescriptor() {
+    		@Override
+    		public String getName() {
+    			return "ffcache";
+    			}
+    		};
+    	}
+
 	
 	public static void main(String[] args) {
 		new FirefoxCache().instanceMainWithExit(args);

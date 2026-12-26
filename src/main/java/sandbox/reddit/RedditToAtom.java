@@ -70,7 +70,7 @@ public class RedditToAtom {
 	private Element atomRoot = null;
 	private Element titleElement=null;
 	private final XPath xpath=  XPathFactory.newInstance().newXPath();
-	private boolean debug_flag=false;
+	private boolean debug_flag= false;
 	
 
 	private void reset() {
@@ -88,6 +88,12 @@ public class RedditToAtom {
 		if(url.endsWith(".rss")) {
 			url = url.substring(0,url.length()-4);
 			}
+		if(url.endsWith("/new")) {
+			url=url+"/";
+			}
+		if(!url.contains("?")) {
+			url=url+"?feedViewType=compactView&screen_view_count=1&ext-referrer=DIRECT";
+			}
 		return url;
 		}
 	private void debugNode(String msg,Node n) {
@@ -96,12 +102,18 @@ public class RedditToAtom {
 			System.err.println();
 			System.err.println("## MSG");
 			System.err.println(msg);
-			final Transformer tr=TransformerFactory.newInstance().newTransformer();
-			tr.setOutputProperty(OutputKeys.INDENT,"yes");
-			tr.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION,"yes");
-			System.err.println("## DOM");
-			tr.transform(new DOMSource(n), new StreamResult(System.err));
-			System.err.println();
+			if(n!=null) {
+				final Transformer tr=TransformerFactory.newInstance().newTransformer();
+				tr.setOutputProperty(OutputKeys.INDENT,"yes");
+				tr.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION,"yes");
+				System.err.println("## DOM");
+				tr.transform(new DOMSource(n), new StreamResult(System.err));
+				System.err.println();
+				}
+			else
+				{
+				System.err.println("## DOM : null");
+				}
 			}
 		catch(Throwable err) {
 			err.printStackTrace();
@@ -209,12 +221,11 @@ public class RedditToAtom {
 		}
 	private void scan(final Element root)  throws Exception {
 		if(this.titleElement==null) {
-			final Element t=(Element)this.xpath.evaluate(".//head/title", root, XPathConstants.NODE);
+			final String t=(String)this.xpath.evaluate(".//shreddit-subreddit-header-buttons/@name", root, XPathConstants.STRING);
 			if(t!=null) {
-				debugNode("GO TITLE", t);
 				this.titleElement= element("title");
 				this.atomRoot.appendChild(this.titleElement);
-				this.titleElement.appendChild(text(t.getTextContent()));
+				this.titleElement.appendChild(text(t));
 			}
 		}
 		
@@ -262,6 +273,7 @@ public class RedditToAtom {
 		
 		debugNode("At the end ",this.document);
 		final Optional<Document> ret  = Optional.of(this.document);
+		debugNode("ret ",ret.orElse(null));
 		reset();
 		return ret;
 		}
@@ -289,6 +301,14 @@ public class RedditToAtom {
 			
 			final Optional<Document> ret  = parseHtmlString(html, url1);
 			reset();
+			if(ret.isPresent()) {
+				debugNode("Returning1",ret.get());
+				}
+			else
+				{
+				debugNode("Nothing to return",null);
+				}
+			
 			return ret;
 			}
 		catch(final Throwable err) {

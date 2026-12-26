@@ -1,6 +1,6 @@
 package sandbox.lang;
 
-public class StringWrapper implements CharSequence {
+public class StringWrapper extends AbstractCharSequence {
 	private final String delegate;
 	public StringWrapper(final String s) {
 		this.delegate = s;

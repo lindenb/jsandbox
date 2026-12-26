@@ -38,6 +38,8 @@ $(1)  : $(addsuffix .java,$(addprefix src/main/java/,$(subst .,/,$(2)))) $(3) di
 
 endef
 
+top: jsandbox
+
 lib/libjavancurses.o: src/main/c/sandbox_ncurses_NCurses.o
 	mkdir -p $(dir $@)
 	gcc -shared -fPIC -o $@ $^ -lncurses
@@ -212,7 +214,6 @@ nashorn.jars=\
 all_maven_jars = $(sort $(apache.poi.jar) ${jcommander.jar} ${jgit.jars} ${velocity.jars} ${jersey-server.jars} \
 	$(jakarta.mail.jar) ${apache-derby.jars} ${jena-core.jars} ${jtidy.jars} ${jetty.jars} ${servlet.api.jars} ${spring-beans.jars} ${apache.httpclient.jars} ${slf4j.jars} ${jtidy.jars}  ${apache.commons.cli} ${org.scribe.jars} ${google.gson.jars} ${sqlite3.jdbc.jar} ${emf.core.jars} ${berkeleydb.jar} ${log4j.jars} ${commons-math3.jar} ${freemarker.jar} ${jaxb.jar} ${snakeyaml.jar} $(mime4j.jars) $(nashorn.jars) )
 
-top: jsandbox
 
 all: 	rss2atom bouletmaton genisansbouillir treemapviewer \
 	weatherarchive gribouille java2graph githistory  \
@@ -279,7 +280,6 @@ $(eval $(call compile,xmlstream,sandbox.xml.tools.xmlstream.XmlStream,${jcommand
 $(eval $(call compile,rdoc,sandbox.tools.rdoc.RDocGenerator,${jcommander.jar}))
 $(eval $(call compile,ig2table,sandbox.tools.ig.IgToTable,${jcommander.jar} ${google.gson.jars} ${apache.httpclient.jars}))
 $(eval $(call compile,makegrid,sandbox.tools.kirby.MakeGrid,${jcommander.jar}))
-$(eval $(call compile,ffcache,sandbox.tools.ffcache.FirefoxCache,${jcommander.jar}))
 $(eval $(call compile,pcaviewer,sandbox.tools.pca.PcaViewer,${commons-math3.jar}))
 $(eval $(call compile,atom2html,sandbox.tools.feed.AtomToHtml,${jcommander.jar} ${apache.httpclient.jars}  ${jtidy.jars}))
 $(eval $(call compile,igdigest,sandbox.tools.ig.IgDigest,${jcommander.jar}))

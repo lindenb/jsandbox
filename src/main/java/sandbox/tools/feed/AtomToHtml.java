@@ -69,6 +69,8 @@ public class AtomToHtml extends Launcher {
 	private boolean no_gif = false;	
 	@Parameter(names={"--sleep","--wait"},description="wait x seconds between each fetch")
 	private int sleep_seconds=2;
+	@Parameter(names={"--debug"},description="debug")
+	private boolean debug_flag=false;
 
 
 	private static class FeedSource extends StringWrapper {
@@ -122,10 +124,7 @@ public class AtomToHtml extends Launcher {
 				return false;
 				}
 			}
-		else
-			{
-			LOG.debug("cannot parse date: "+date);
-			}
+		
 		return true;
 		}
 	
@@ -177,7 +176,9 @@ public class AtomToHtml extends Launcher {
 				}
 			else if(localName1.equals("title")) {
 				title = e1.getTextContent();
-				if(title.toLowerCase().contains("[m]") || title.toLowerCase().contains("(m)")) return null;
+				if(title.toLowerCase().contains("[m]") || title.toLowerCase().contains("(m)")) {
+					return null;
+				}
 				}
 			else if(localName1.equals("thumbnail") && e1.hasAttribute("url")) {
 				img = e1.getAttribute("url");
@@ -241,13 +242,19 @@ public class AtomToHtml extends Launcher {
 			return null;
 			}
 		
-		if(StringUtils.isBlank(url)) return null;
-		if(!isImageUrlOk(img)) return null;
+		if(StringUtils.isBlank(url)) {
+			return null;
+			}
+		if(!isImageUrlOk(img)) {
+			return null;
+		}
 		if(!StringUtils.isBlank(title) && !StringUtils.isBlank(license)) {
 			title = title+" "+license;
 		}
 		
-		if(this.imgSrcSet.contains(img)) return null;
+		if(this.imgSrcSet.contains(img)) {
+			return null;
+			}
 		this.imgSrcSet.add(img);
 		final FeedItem retE = new FeedItem();
 		retE.userNames.addAll(userNames);
@@ -289,7 +296,9 @@ public class AtomToHtml extends Launcher {
 	private Optional<Document> parseUrl(CloseableHttpClient client,final FeedSource feedSrc) throws Exception {
 		final String url = feedSrc.toString();
 		if(RedditToAtom.isRedditURL(url)) {
-			return new RedditToAtom().fetch(client, url);
+			final RedditToAtom r2a =  new RedditToAtom();
+			r2a.setDebug(this.debug_flag);
+			return r2a.fetch(client, url);
 			}
 		if(IOUtils.isURL(url)) {
 			try(CloseableHttpResponse resp=client.execute(new HttpGet(url))) {
@@ -476,7 +485,10 @@ public class AtomToHtml extends Launcher {
 			LOG.error(err);
 			return Optional.empty();
 			}
-		if(!rss.isPresent()) return  Optional.empty();
+		if(!rss.isPresent()) {
+			LOG.error("nothing returned for "+feedSrc);
+			return  Optional.empty();
+			}
 		
 		if(feedSrc.getString().startsWith("https://bsky.app/")) {
 			return rssByHtmlPage(client, rss.get(),feedSrc.getString());
@@ -484,8 +496,14 @@ public class AtomToHtml extends Launcher {
 		else
 			{
 			final Document atom = rss2atom.apply(rss.get());
-			if(atom==null) return  Optional.empty();
-			
+			if(atom==null) {
+				LOG.error("rss2atom returned null");
+				return  Optional.empty();
+				}
+			else
+				{
+				LOG.error("rss2atom returned doc for "+feedSrc);
+				}
 			final Element feed= atom.getDocumentElement();
 			if(feed==null) return Optional.empty();
 			final Feed feeds  = new Feed();
@@ -503,6 +521,7 @@ public class AtomToHtml extends Launcher {
 					if(entryE!=null) {
 						feeds.items.add(entryE);
 						}
+					
 					}
 				}			
 			if(feeds.items.isEmpty()) return Optional.empty();

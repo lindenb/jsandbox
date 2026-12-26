@@ -286,7 +286,7 @@ public class SVGGraphics2DRenderer
 	
 	
 	
-	public void paint(Graphics2D g,final Document dom) {
+	public void paint(final Graphics2D g,final Document dom) {
 		if(dom==null) return;
 		final Element root = dom.getDocumentElement();
 		if(root==null) return;

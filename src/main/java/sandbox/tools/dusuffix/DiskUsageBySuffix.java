@@ -124,7 +124,7 @@ public int doWork(final List<String> args) {
 		
 		final XMLOutputFactory xof = XMLOutputFactory.newFactory();
 		try(PrintWriter pw = super.openPathAsPrintWriter(null)) {
-			XMLStreamWriter sw = xof.createXMLStreamWriter(pw);
+			final XMLStreamWriter sw = xof.createXMLStreamWriter(pw);
 			sw.writeStartDocument("1.0");
 			sw.writeStartElement(TreeMapMaker.NODE_NAME);
 			for(final String fname:args) {

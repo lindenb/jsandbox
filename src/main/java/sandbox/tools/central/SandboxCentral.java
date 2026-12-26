@@ -19,6 +19,7 @@ import sandbox.tools.dusuffix.DiskUsageBySuffix;
 import sandbox.tools.fdup.FindDuplicateFiles;
 import sandbox.tools.feed.AtomToHtml;
 import sandbox.tools.feedburner.FeedBurner;
+import sandbox.tools.ffcache.FirefoxCache;
 import sandbox.tools.fileserver.FileServer;
 import sandbox.tools.hexdump.HexDump;
 import sandbox.tools.htmlinxml.HtmlInXml;
@@ -91,6 +92,7 @@ public class SandboxCentral {
 		register(ComicsBuilderV1.class);
 		register(Crypt.class);
 		register(FeedBurner.class);
+		register(FirefoxCache.class);
 		register(ThesesfrToGraph.class);
 		register(SAXScript.class);
 		register(ImagesToBase64.class);

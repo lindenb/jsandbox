@@ -5,7 +5,9 @@ import java.io.Writer;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -13,6 +15,10 @@ import javax.xml.stream.XMLOutputFactory;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamWriter;
 
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.rdf.model.Resource;
+import org.w3c.dom.Attr;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -36,6 +42,10 @@ public class TimeLineMaker  extends Launcher
 	
 	private int drawing_width=  1_000;
 	private Timeline main_timeline= null;
+	private Map<String,Element> id2node=new HashMap<>();
+	private final Model model = ModelFactory.createDefaultModel();
+	
+	
 	private double toPixelBegin(final MyDate d) {
 		return ((d.beginPadding().toDays() - main_timeline.getBeginDate().toDays())/(double)(main_timeline.getEndDate().toDays()-this.main_timeline.getBeginDate().toDays()))*this.drawing_width;
 		}
@@ -124,10 +134,20 @@ public class TimeLineMaker  extends Launcher
 			}
 		}
 	
+	private abstract class ResourceWrapper {
+		private final Resource rsrc;
+		ResourceWrapper(final Resource rsrc) {
+			this.rsrc=rsrc;
+			}
+		}
 	
-	private abstract class TimeItem  implements Comparable<TimeItem>  {
+	private abstract class TimeItem extends ResourceWrapper implements Comparable<TimeItem>  {
 		Timeline parent=null;
 		double top_y = 0;
+		
+		TimeItem(final Resource rsrc) {
+			super(rsrc);
+		}
 		
 		public abstract MyDate getBeginDate();
 		public abstract MyDate getEndDate() ;
@@ -168,6 +188,11 @@ public class TimeLineMaker  extends Launcher
 	private class Event extends TimeItem {
 		protected MyDate beginDate = null;
 		protected MyDate endDate = null;
+		
+		Event(Resource rsrc) {
+			super(rsrc);
+			}
+		
 		@Override
 		public MyDate getBeginDate() {
 			return this.beginDate;
@@ -216,6 +241,10 @@ public class TimeLineMaker  extends Launcher
 
 	private class Timeline  extends TimeItem {
 		private List<TimeItem> items = new ArrayList<>();
+		
+		Timeline(Resource rsrc) {
+			super(rsrc);
+			}
 		
 		List<TimeItem> getItems() {
 			return items;
@@ -353,7 +382,7 @@ public class TimeLineMaker  extends Launcher
 		}
 	
 	private Event  parseEvent(Element root) {
-		Event evt= new Event();
+		Event evt= new Event(null);
 		for(Node c= root.getFirstChild();c!=null;c=c.getNextSibling()) {
 			if(c.getNodeType()!=Node.ELEMENT_NODE) continue;
 			Element e= Element.class.cast(c);
@@ -376,7 +405,10 @@ public class TimeLineMaker  extends Launcher
 		}
 
 	private Timeline  parseTimeline(Element root) {
-		final Timeline timeline = new Timeline();
+		final Timeline timeline = new Timeline(null);
+		
+
+		
 		for(Node c= root.getFirstChild();c!=null;c=c.getNextSibling()) {
 			if(c.getNodeType()!=Node.ELEMENT_NODE) continue;
 			Element e= Element.class.cast(c);
@@ -396,36 +428,41 @@ public class TimeLineMaker  extends Launcher
 		return timeline;
 		}
 	
+	
+	private void collectIds(Element root) {
+		for(Node c= root.getFirstChild();c!=null;c=c.getNextSibling()) {
+			if(c.getNodeType()!=Node.ELEMENT_NODE) continue;
+			final Element E= Element.class.cast(c);
+			final Attr att = E.getAttributeNode("id");
+			if(att!=null) {
+				final String id=att.getValue();
+				if(id2node.containsKey(id)) {
+					throw new IllegalArgumentException("duplicate id "+id+" "+XmlUtils.getNodePath(E));
+					}
+				id2node.put(id, E);
+				}
+			collectIds(E);
+			}
+		}
+	
 	@Override
 	public int doWork(final List<String> args) {
 		try {
-			final String input = oneFileOrNull(args);
-			final DocumentBuilderFactory dbf=DocumentBuilderFactory.newInstance();
-			dbf.setNamespaceAware(true);
-			final DocumentBuilder db = dbf.newDocumentBuilder();
-			final Document document;
-			if(input==null) {
-				document = db.parse(System.in);
+			for(String arg:args ) {
+				this.model.read(arg);
 				}
-			else
-				{
-				document = db.parse(new File(input));
-				}
-			final Element e = document.getDocumentElement();
-			if(e==null || !e.getNodeName().equals("timeline")) {
-				LOG.error("root is not timeline");
+			if(this.model.isEmpty()) {
+				LOG.error("no data");
 				return -1;
 				}
-			this.main_timeline = parseTimeline(e);
-			this.main_timeline.layout();
 			
+
 			
-		
 		
 			
 			try(Writer w0=IOUtils.openPathAsWriter(output)) {
-				XMLOutputFactory xof = XMLOutputFactory.newFactory();
-				XMLStreamWriter w=xof.createXMLStreamWriter(w0);
+				final XMLOutputFactory xof = XMLOutputFactory.newFactory();
+				final XMLStreamWriter w=xof.createXMLStreamWriter(w0);
 				
 				w.writeStartElement("html");
 				w.writeStartElement("head");
